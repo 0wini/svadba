@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nájdi svoj stôl</title>
+  <style>
+    :root {
+      --bg: #f7f4ef;
+      --card: #ffffff;
+      --text: #1f1b16;
+      --muted: #6d655c;
+      --accent: #7b3f00;
+      --accent-2: #a85a16;
+      --border: #e7ddd2;
+      --shadow: 0 16px 40px rgba(63, 38, 17, 0.12);
+      --radius: 20px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Inter, system-ui, sans-serif;
+      background: linear-gradient(180deg, #fbf8f4 0%, var(--bg) 100%);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .card {
+      width: min(100%, 680px);
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 28px;
+    }
+    h1 { margin: 0 0 8px; font-size: clamp(30px, 5vw, 46px); }
+    p { margin: 0 0 20px; color: var(--muted); font-size: 17px; line-height: 1.5; }
+    .field { position: relative; }
+    input {
+      width: 100%;
+      padding: 16px 18px;
+      font-size: 18px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      outline: none;
+    }
+    input:focus { border-color: var(--accent-2); box-shadow: 0 0 0 4px rgba(168,90,22,.12); }
+    .suggestions {
+      position: absolute;
+      left: 0; right: 0;
+      top: calc(100% + 8px);
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 14px 28px rgba(0,0,0,.08);
+      overflow: hidden;
+      display: none;
+      z-index: 10;
+    }
+    .suggestion {
+      padding: 14px 16px;
+      cursor: pointer;
+      border-bottom: 1px solid #f1ebe4;
+    }
+    .suggestion:last-child { border-bottom: none; }
+    .suggestion:hover, .suggestion.active { background: #fcf5ed; }
+    button {
+      margin-top: 16px;
+      width: 100%;
+      border: none;
+      border-radius: 14px;
+      padding: 16px 18px;
+      font-size: 18px;
+      font-weight: 700;
+      color: white;
+      background: linear-gradient(180deg, var(--accent-2), var(--accent));
+      cursor: pointer;
+    }
+    .result {
+      margin-top: 20px;
+      min-height: 88px;
+      border-radius: 18px;
+      background: #faf6f1;
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+      text-align: center;
+      padding: 16px;
+    }
+    .result small { display:block; color: var(--muted); margin-bottom: 6px; font-size: 14px; }
+    .table-number { font-size: clamp(34px, 8vw, 64px); font-weight: 800; color: var(--accent); line-height: 1; }
+    .error { color: #a12626; font-weight: 600; }
+    .hint { margin-top: 12px; font-size: 14px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Nájdi svoj stôl</h1>
+    <p>Zadaj svoje meno a priezvisko. Po napísaní aspoň 3 písmen sa ti zobrazia návrhy.</p>
+
+    <div class="field">
+      <input id="guestInput" type="text" placeholder="Meno Priezvisko" autocomplete="off" />
+      <div id="suggestions" class="suggestions"></div>
+    </div>
+
+    <button id="findBtn">Nájsť môj stôl</button>
+    <div class="hint">Príklad: Dominik Drugda</div>
+
+    <section id="result" class="result">
+      <div>
+        <small>Výsledok sa zobrazí tu</small>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const guests = [{"meno": "Dominik", "priezvisko": "Drugda", "stol": "12"}, {"meno": "Kristián", "priezvisko": "Drugda", "stol": "1"}, {"meno": "Alina", "priezvisko": "Khassenova", "stol": "12"}, {"meno": "Dušan", "priezvisko": "Drugda", "stol": "2"}, {"meno": "Monika", "priezvisko": "Drugdová", "stol": "2"}, {"meno": "Patrik", "priezvisko": "Drugda", "stol": "11"}, {"meno": "Lukáš", "priezvisko": "Drugda", "stol": "11"}, {"meno": "Martin", "priezvisko": "Drugda", "stol": "11"}, {"meno": "Ružena", "priezvisko": "Sojková", "stol": "6"}, {"meno": "Anna", "priezvisko": "Paľagová", "stol": "5"}, {"meno": "Božka", "priezvisko": "Pisárová", "stol": "5"}];
+    const normalizedGuests = guests.map(g => {
+      const full = `${g.meno} ${g.priezvisko}`.trim();
+      return { ...g, full, normalized: normalize(full) };
+    });
+
+    const input = document.getElementById('guestInput');
+    const suggestions = document.getElementById('suggestions');
+    const result = document.getElementById('result');
+    const button = document.getElementById('findBtn');
+    let selectedGuest = null;
+    let currentSuggestions = [];
+    let activeIndex = -1;
+
+    function normalize(text) {
+      return text
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[̀-ͯ]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function showSuggestions(items) {
+      currentSuggestions = items;
+      activeIndex = -1;
+      suggestions.innerHTML = '';
+      if (!items.length) {
+        suggestions.style.display = 'none';
+        return;
+      }
+      items.forEach((item, index) => {
+        const div = document.createElement('div');
+        div.className = 'suggestion';
+        div.textContent = item.full;
+        div.addEventListener('click', () => selectSuggestion(item));
+        suggestions.appendChild(div);
+      });
+      suggestions.style.display = 'block';
+    }
+
+    function selectSuggestion(item) {
+      selectedGuest = item;
+      input.value = item.full;
+      suggestions.style.display = 'none';
+    }
+
+    function updateSuggestions() {
+      const query = normalize(input.value);
+      selectedGuest = null;
+      if (query.length < 3) {
+        suggestions.style.display = 'none';
+        return;
+      }
+      const matches = normalizedGuests
+        .filter(g => g.normalized.includes(query))
+        .slice(0, 8);
+      showSuggestions(matches);
+    }
+
+    function renderResult(guest) {
+      result.innerHTML = `<div><small>${guest.full}</small><div class="table-number">${guest.stol}</div></div>`;
+    }
+
+    function renderError(message) {
+      result.innerHTML = `<div class="error">${message}</div>`;
+    }
+
+    input.addEventListener('input', updateSuggestions);
+    input.addEventListener('keydown', (e) => {
+      const items = Array.from(suggestions.querySelectorAll('.suggestion'));
+      if (!items.length) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        activeIndex = (activeIndex + 1) % items.length;
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        activeIndex = (activeIndex - 1 + items.length) % items.length;
+      } else if (e.key === 'Enter' && activeIndex >= 0) {
+        e.preventDefault();
+        selectSuggestion(currentSuggestions[activeIndex]);
+        return;
+      } else {
+        return;
+      }
+      items.forEach((el, i) => el.classList.toggle('active', i === activeIndex));
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!suggestions.contains(e.target) && e.target !== input) {
+        suggestions.style.display = 'none';
+      }
+    });
+
+    button.addEventListener('click', () => {
+      const query = normalize(input.value);
+      if (!query) {
+        renderError('Najprv zadaj meno a priezvisko.');
+        return;
+      }
+      let guest = selectedGuest;
+      if (!guest) {
+        guest = normalizedGuests.find(g => g.normalized === query);
+      }
+      if (!guest) {
+        renderError('Hosť sa nenašiel. Skús vybrať meno zo zoznamu návrhov.');
+        return;
+      }
+      renderResult(guest);
+    });
+  </script>
+</body>
+</html>
